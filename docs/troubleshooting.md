@@ -18,7 +18,7 @@ The TV's token and address and the album's share key are masked going in, so the
 
 **"No answer to `connect` in 45s" while the TV is plainly on.** Look at the panel. If it is showing anything other than art, that is the whole problem: the TV drops to a live input on its own, and while another app has the foreground the art channel accepts a connection and then answers nothing. Select Art Mode with the remote and run the command again, and it will work. Nothing else is needed -- no reboot, and no amount of waiting, which was tried for 20 minutes and changed nothing. This is worth knowing because it looks exactly like a hung app and was mistaken for one twice.
 
-Why the TV leaves art mode on its own is unexplained, and it has done it partway through a long upload run more than once. There is no way to put it back except by hand yet, since `set_artmode(True)` needs the channel that has gone silent; `TODO.md` T23 is about finding a remote key that does it.
+Why the TV leaves art mode on its own is unexplained, and it has done it partway through a long upload run more than once. There is no way to put it back except by hand yet, since `set_artmode(True)` needs the channel that has gone silent; `TODO.md` T23 is about finding a remote key that does it. Two candidates are already ruled out by T25: `rest_app_close()` takes the foreground app away and lands the panel on the Tizen home screen, and `send_key("KEY_POWER")` wakes a dark panel while bringing back whatever app was in front of it.
 
 **Everything broke after a TV software update.** Tizen updates have flipped Access Notification back off and invalidated tokens. Check that setting, delete the token file, and re-pair.
 

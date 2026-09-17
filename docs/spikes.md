@@ -559,3 +559,45 @@ Re-running the identical round in `antique` failed on the same three, so the col
 **So a matte is chosen per aspect ratio now.** `mattes.FIXED_APERTURE_TYPES` only goes out when `ratio_of(width, height)` is exactly `16:9`, and `mattes.ACCEPTED_ON_ANY_SHAPE` covers everything else. Exactly, with no tolerance: 16:9 working while 4:3 and 3:4 crash says nothing about 3:2, and the cost of guessing wrong is a power cycle at the wall. `[art.matte_by_ratio]` is the config that came out of it, with `art.fallback_matte` for a shape nobody named.
 
 **What is left is whether `modern` crops a 16:9 as well as displaying it.** T17's two photographs put the image at roughly 2:1 against the panel's 1.78, which would mean the aperture trims a 16:9 too, but each is one hand-held shot with no reference in frame, of an upload that predates the no-crop change. A types round over an album holding a 16:9 answers it, and now that a round enumerates by shape it can do that without putting a crash on the panel.
+
+
+### T25. Can a web page be put on the panel?
+
+Ian found a `Browser` icon on the home screen, at the right end of the row of streaming apps past Netflix, and opened a page with the remote. The question this asks is whether the same thing can be done from a script, since a departures board or a weather page on the wall is only worth anything if a `launchd` job can put it there.
+
+**Finding (2026-09-17): the browser can be launched from a script and its URL cannot be set, so the page has to be set by hand. That is enough, because the page survives the TV being turned off, which makes a one-page dashboard schedulable.**
+
+The three things that are settled:
+
+* **`org.tizen.browser` does not exist on this firmware, and `samsungtvws`'s `open_browser()` is therefore unusable.** That method hardcodes the id, so every call is a launch of an app the TV has never heard of, which is why two attempts looked like they succeeded and changed nothing. REST answers `404` for it and for `3201907018784`, the other id the library's `APPLICATIONS.md` lists. **The real id is `3202010022079`**, which REST reports as `{'id': '3202010022079', 'name': 'Browser', 'running': True, 'version': '8.1.07220', 'visible': False}`.
+* **The websocket `ed.apps.launch` request is inert here, whatever it is handed.** `run_app()` was sent with the correct numeric id in both `DEEP_LINK` and `NATIVE_LAUNCH`, with the app backgrounded and with it foregrounded, and with it closed first. `visible` never moved and the displayed page never changed. It raises nothing and answers nothing, so there is no error to read.
+* **REST launches it.** `rest_app_run("3202010022079")` returns `True` and `visible` flips to `true` within a few seconds. It carries no URL, so what appears is whatever the browser was last showing. Confirmed at the panel: a REST launch after a URL had been sent over the websocket brought up the previous page rather than the new one.
+
+Two things behave in ways worth knowing:
+
+* **`rest_app_close()` backgrounds the app rather than ending it.** `running` stays `true` and only `visible` goes `false`, so closing and relaunching resumes the same page instead of returning to a home page. **The panel lands on the Tizen home screen, not in AMP**, which rules REST out as the automated recovery T23 is looking for: it changes which app is in the way rather than getting art back.
+* **`app_list()` gets no answer in 30s and the deadline cuts the channel.** The library already warns it isn't available on all TVs, and this is one of them.
+
+**This is not specific to this project.** The Home Assistant `ha-samsungtv-smart` integration has the same report from a Frame owner, closed as not planned: the browser app launches and *"I can't change the URL to a different page in any way"*. So treat programmatic navigation as absent on Frame firmware rather than as something the right payload would reach.
+
+**So the way to put a page on the wall is to set it by hand once, because it survives being turned off.** Ian typed the departures URL with the remote, held the power button until the panel went dark, and the page was still there when the TV came back. REST reported `running: true` for the Browser throughout the dark period, so the app is never terminated and its session is never lost. That makes the whole thing schedulable without any way to send a URL: the page is configuration a person sets once, and a job only has to wake the panel and foreground the app.
+
+**The wake is a power key on the remote channel, and it restores the foreground app by itself.** `send_key("KEY_POWER")` on a dark panel took REST from `PowerState: standby` to `on`, and the Browser went from `visible: false` to `visible: true` with no launch call at all. So the two-call recipe is `send_key("KEY_POWER")` when REST says `standby`, then `rest_app_run("3202010022079")` if something else has the foreground.
+
+**Turning the TV off with the remote does not return it to Art Mode**, which is worth knowing on its own. `frame art-mode on` failed with the usual 45s `connect` timeout while the panel was dark, because the Browser still held the foreground behind it. The panel being dark says nothing about which app is in front, and the art channel stays silent for as long as another one is.
+
+**Two ways in are left, and both are about sending a URL rather than setting one.** Whether the browser's own home page setting is reached on a launch that follows a real termination, which nothing here has managed to cause. And typing the URL, either by sending keys to reach the address bar and `send_text()`, or through `rest_ime_input()`, which needs the remote channel's token. Neither has been tried, and neither is needed for a dashboard that shows one page.
+
+**Two facts about the connection came out of the same sitting.**
+
+* **The remote channel showed an Allow prompt again even though the token file already held a token.** Ian approved it and the behavior afterwards was unchanged, so the prompt was not what was blocking anything. It matters for a scheduled job, which has nobody to accept a prompt; T2 already records that Device List keys on name plus address and prompts again when either moves.
+* **The library's handshake raised on a frame this firmware sent first.** `connect` came back `{'event': 'ms.remote.touchDisable'}`, and `samsungtvws` only skips `ed.edenTV.update` and `ms.voiceApp.hide` before it insists on `ms.channel.connect`. That was one observation, made while the Allow prompt above was pending, and `frame pair` has completed through the same code path before, so it is not established that the frame always arrives first. The probe patches `IGNORE_EVENTS_AT_STARTUP` to skip it, which is harmless either way. A `--debug` remote connect with no prompt pending is what would say whether `tv.py` needs the same.
+
+**The REST calls are plain HTTPS on `8002` and need no channel, no lock and no token**, so they can be run from anywhere on the TV's subnet:
+
+```sh
+curl -sk https://<tv-ip>:8002/api/v2/applications/3202010022079
+curl -sk -X POST https://<tv-ip>:8002/api/v2/applications/3202010022079
+```
+
+`.claude/tmp/browser_ids_probe.py`, `.claude/tmp/open_browser_probe.py` and `.claude/tmp/wake_probe.py` are the scripts.
